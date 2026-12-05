@@ -26,7 +26,7 @@
   #bar div { height: 100%; width: 0; background: var(--volt); transition: width .15s; }
   #pct { margin-top: 10px; font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; }
   #err { display: none; margin-top: 14px; font-size: 13px; color: #ff9b9b; }
-  @media (max-width: 420px) {
+  @media (max-width: 560px) {
     #hint { font-size: 12px; }
     #stats { top: auto; right: 50%; transform: translateX(50%); white-space: nowrap; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 44px); }
   }
@@ -56,13 +56,27 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
+
+// software WebGL (browser hardware acceleration off) is many times slower: say so instead of just stuttering
+{
+  const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+  if (/swiftshader|llvmpipe|software|microsoft basic render/i.test(gpu)) {
+    const n = document.createElement('div');
+    n.className = 'chip';
+    n.style.cssText = 'top:50%;left:50%;transform:translate(-50%,-50%);padding:14px 16px;max-width:300px;text-align:center;pointer-events:auto;z-index:4';
+    n.innerHTML = 'Your browser is drawing 3D without the graphics card, so this will be slow.<br><br>Turn on <b>hardware acceleration</b> in your browser settings and reload.<br><br><u style="cursor:pointer">Continue anyway</u>';
+    n.onclick = () => n.remove();
+    document.body.append(n);
+  }
+}
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0.78, 0.84, 0.88);
@@ -134,6 +148,8 @@ for (const item of layout.items) {
   tmpM.set(m[0], m[1], m[2], m[9], m[3], m[4], m[5], m[10], m[6], m[7], m[8], m[11], 0, 0, 0, 1);
   root.matrixAutoUpdate = true;
   tmpM.decompose(root.position, root.quaternion, root.scale);
+  // the demo layout puts the register at the raised ledge's height (1.11 m); it belongs on the counter's work top
+  if (item.model === 'CSK_Interactive_CashRegister') root.position.y = 0.95;
   scene.add(root);
   root.updateMatrixWorld(true);
 
