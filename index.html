@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Collectibles Shop · Web 3D Demo</title>
+<meta name="description" content="Interactive 3D shop running in the browser with Three.js. Halfwatt Studios.">
+<meta name="theme-color" content="#16161A">
+<style>
+  :root { --ink:#16161A; --volt:#FFD23F; --paper:#fff; --glass:rgba(22,22,26,.72); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #c7d6e0; overflow: hidden; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--paper); -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; width: 100vw; height: 100dvh; touch-action: none; outline: none; }
+  .chip { position: fixed; background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 12px; font-size: 13px; line-height: 1.35; pointer-events: none; }
+  #brand { top: max(12px, env(safe-area-inset-top)); left: 12px; padding: 8px 12px; pointer-events: auto; }
+  #brand b { display: block; font-size: 14px; }
+  #brand span { opacity: .75; font-size: 12px; }
+  #brand a { color: var(--volt); text-decoration: none; font-size: 12px; }
+  #hint { bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 9px 14px; white-space: nowrap; transition: opacity .6s; }
+  #hint i { font-style: normal; color: var(--volt); }
+  #stats { top: max(12px, env(safe-area-inset-top)); right: 12px; padding: 6px 10px; font-size: 11px; font-variant-numeric: tabular-nums; opacity: .9; text-align: right; }
+  #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--ink); transition: opacity .5s; z-index: 5; }
+  #loader .box { width: min(280px, 80vw); text-align: center; }
+  #loader h1 { font-size: 18px; font-weight: 700; margin-bottom: 14px; }
+  #bar { height: 6px; border-radius: 3px; background: #333; overflow: hidden; }
+  #bar div { height: 100%; width: 0; background: var(--volt); transition: width .15s; }
+  #pct { margin-top: 10px; font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; }
+  #err { display: none; margin-top: 14px; font-size: 13px; color: #ff9b9b; }
+  @media (max-width: 420px) { #hint { font-size: 12px; } #stats { display: none; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loader"><div class="box"><h1>Loading the shop…</h1><div id="bar"><div></div></div><div id="pct">0%</div><div id="err"></div></div></div>
+<div id="brand" class="chip"><b>Collectibles Shop</b><span>Three.js web demo · Halfwatt Studios</span></div>
+<div id="stats" class="chip"></div>
+<div id="hint" class="chip"><i>Drag</i> to look · <i>Pinch</i> to zoom · <i>Tap</i> doors, drawers &amp; lids</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const t0 = performance.now();
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0.78, 0.84, 0.88);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 60);
+camera.position.set(0.15, 1.55, 2.35);
+
+// lights, matching the kit's Godot showcase scene
+scene.add(new THREE.HemisphereLight(0xfff2e0, 0x8a8178, 0.6));
+const key = new THREE.DirectionalLight(0xfff2e0, 2.2);
+key.position.set(2.2, 5.5, 3.8);
+key.target.position.set(-0.3, 0.6, -1.4);
+key.castShadow = true;
+key.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -3, near: 0.5, far: 14 });
+key.shadow.bias = -0.0004;
+key.shadow.normalBias = 0.02;
+scene.add(key, key.target);
+for (const x of [-1.5, 1.3]) {
+  const p = new THREE.PointLight(0xffebcc, 2.2, 4.5, 1.6);
+  p.position.set(x, 2.6, -0.8);
+  scene.add(p);
+}
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-0.35, 0.95, -1.35);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.5;
+controls.maxDistance = 6.5;
+controls.maxPolarAngle = THREE.MathUtils.degToRad(86);
+controls.minAzimuthAngle = THREE.MathUtils.degToRad(-75);
+controls.maxAzimuthAngle = THREE.MathUtils.degToRad(75);
+controls.screenSpacePanning = true;
+controls.update();
+const TARGET_MIN = new THREE.Vector3(-2.7, 0.3, -2.1), TARGET_MAX = new THREE.Vector3(2.2, 1.9, 0.8);
+
+// ---------- loading ----------
+const manager = new THREE.LoadingManager();
+const bar = document.querySelector('#bar div'), pct = document.querySelector('#pct');
+let bytes = 0;
+const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+
+const [layout, gltf] = await Promise.all([
+  fetch('layout.json').then(r => r.json()),
+  new Promise((res, rej) => loader.load('shop.glb', res, e => {
+    if (e.total) { const p = e.loaded / e.total; bar.style.width = (p * 100).toFixed(0) + '%'; pct.textContent = `${(p * 100).toFixed(0)}% · ${(e.loaded / 1048576).toFixed(1)} MB`; }
+    bytes = e.loaded;
+  }, rej)),
+]).catch(err => { const e = document.querySelector('#err'); e.style.display = 'block'; e.textContent = 'Could not load the shop: ' + err.message; throw err; });
+
+// merged file: scene i is model i in first-appearance order of the layout
+const order = [...new Set(layout.items.map(i => i.model))];
+const sources = Object.fromEntries(order.map((m, i) => [m, gltf.scenes[i]]));
+
+const parts = [];      // moving parts (doors, drawers, lids, spinner)
+const tappables = [];  // meshes to raycast
+const tmpM = new THREE.Matrix4();
+
+for (const item of layout.items) {
+  const src = sources[item.model];
+  if (!src) continue;
+  const root = src.clone(true);
+  root.name = item.model;
+  const m = item.m; // Godot Transform3D: basis rows then origin
+  tmpM.set(m[0], m[1], m[2], m[9], m[3], m[4], m[5], m[10], m[6], m[7], m[8], m[11], 0, 0, 0, 1);
+  root.matrixAutoUpdate = true;
+  tmpM.decompose(root.position, root.quaternion, root.scale);
+  scene.add(root);
+  root.updateMatrixWorld(true);
+
+  const isFloor = item.model === 'CSK_Env_Floor';
+  root.traverse(o => {
+    if (o.isMesh && /^COL_|colonly/i.test(o.name)) { o.visible = false; return; } // physics hulls, not for drawing
+    if (o.isMesh) {
+      o.castShadow = !isFloor && !item.model.startsWith('CSK_Env_Wall');
+      o.receiveShadow = true;
+      if (!isFloor) tappables.push(o);
+    }
+    const ex = o.userData;
+    if (ex && ex.interaction) parts.push(makePart(o, root, ex));
+    if (ex && ex.csk_texts) addTexts(o, ex.csk_texts);
+  });
+  if (item.model === 'CSK_Interactive_ServiceBell') root.userData.bell = true;
+}
+
+// ---------- moving parts (port of the kit's csk_interactable.gd) ----------
+function makePart(node, root, ex) {
+  // extras are in the model root's space: bring the axis into the parent's space, where the part moves
+  const rel = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(node.parent.matrixWorld);
+  const toParent = new THREE.Matrix3().setFromMatrix4(rel).invert();
+  const v = a => new THREE.Vector3(...a).applyMatrix3(toParent);
+  const kind = String(ex.interaction);
+  let amount = Number(ex.amount);
+  const raw = v(ex.axis_root);
+  if (kind === 'slide') amount = raw.clone().multiplyScalar(amount).length();
+  return {
+    node, kind, amount, axis: raw.lengthSq() > 0 ? raw.normalize() : raw,
+    offset: ex.offset_root ? v(ex.offset_root) : new THREE.Vector3(),
+    arc: ex.arc_root ? v(ex.arc_root) : new THREE.Vector3(),
+    duration: Number(ex.duration ?? 0.45),
+    openSound: ex.open_sound, closeSound: ex.close_sound,
+    closeLead: Number(ex.close_sound_lead ?? 0.2), volume: Number(ex.sound_volume ?? 0.8),
+    closedPos: node.position.clone(), closedQuat: node.quaternion.clone(),
+    t: 0, target: 0, spin: 0, spinTarget: 0, closePending: false,
+  };
+}
+
+const smooth = x => x * x * (3 - 2 * x);
+const qTmp = new THREE.Quaternion();
+function applyPart(p) {
+  const e = smooth(p.t);
+  const n = p.node;
+  if (p.kind === 'slide') { n.position.copy(p.closedPos).addScaledVector(p.axis, p.amount * e); return; }
+  if (p.kind === 'spin') { n.quaternion.copy(qTmp.setFromAxisAngle(p.axis, THREE.MathUtils.degToRad(p.spin))).multiply(p.closedQuat); return; }
+  const ang = THREE.MathUtils.degToRad(p.amount * e);
+  if (p.axis.lengthSq() > 0) n.quaternion.copy(qTmp.setFromAxisAngle(p.axis, ang)).multiply(p.closedQuat);
+  if (p.kind === 'pose') n.position.copy(p.closedPos).addScaledVector(p.offset, e).addScaledVector(p.arc, Math.sin(e * Math.PI));
+}
+
+function toggle(p) {
+  if (p.kind === 'spin') { p.spinTarget += p.amount; play(p.openSound, p.volume); return; }
+  if (p.target > 0.5) { p.target = 0; p.closePending = !!p.closeSound; }
+  else { p.target = 1; p.closePending = false; play(p.openSound, p.volume); }
+}
+
+function updateParts(dt) {
+  for (const p of parts) {
+    const step = dt / Math.max(p.duration, 0.01);
+    if (p.kind === 'spin') {
+      if (p.spin === p.spinTarget) continue;
+      const d = p.spinTarget - p.spin, s = Math.abs(p.amount) * step;
+      p.spin = Math.abs(d) <= s ? p.spinTarget : p.spin + Math.sign(d) * s;
+    } else {
+      if (p.t === p.target) continue;
+      const d = p.target - p.t;
+      p.t = Math.abs(d) <= step ? p.target : p.t + Math.sign(d) * step;
+      if (p.closePending && p.target === 0 && p.t * p.duration <= p.closeLead) { p.closePending = false; play(p.closeSound, p.volume); }
+    }
+    applyPart(p);
+  }
+}
+
+// ---------- printed text (price card, tent card) ----------
+function addTexts(owner, texts) {
+  for (const t of texts) {
+    const px = 64, pad = 4;
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    const font = `600 ${px}px system-ui, "Segoe UI", sans-serif`;
+    g.font = font;
+    const lines = String(t.text).split('\n');
+    const w = Math.ceil(Math.max(...lines.map(l => g.measureText(l).width))) + pad * 2;
+    const lh = Math.round(px * 1.2);
+    c.width = w; c.height = lh * lines.length + pad;
+    g.font = font; g.textBaseline = 'top'; g.textAlign = t.align === 'Center' ? 'center' : t.align === 'Right' ? 'right' : 'left';
+    g.fillStyle = `rgb(${t.color.map(v => Math.round(v * 255)).join(',')})`;
+    const x = t.align === 'Center' ? w / 2 : t.align === 'Right' ? w - pad : pad;
+    lines.forEach((l, i) => g.fillText(l, x, pad + i * lh));
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const s = t.size / px; // metres per canvas pixel (Godot pixel_size = size / 64)
+    const W = c.width * s, H = c.height * s;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.3, roughness: 0.9 }));
+    const right = new THREE.Vector3(...t.right).normalize(), up = new THREE.Vector3(...t.up).normalize(), nrm = new THREE.Vector3(...t.normal).normalize();
+    mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, nrm));
+    const anchor = new THREE.Vector3(...t.pos).addScaledVector(up, t.size * 0.78).addScaledVector(nrm, 0.0003);
+    const shiftX = t.align === 'Center' ? 0 : t.align === 'Right' ? -W / 2 + pad * s : W / 2 - pad * s;
+    mesh.position.copy(anchor).addScaledVector(right, shiftX).addScaledVector(up, -H / 2 + pad * s);
+    owner.add(mesh);
+  }
+}
+
+// ---------- sound (Web Audio, unlocked on first tap) ----------
+let actx = null;
+const buffers = {};
+async function sound(name) {
+  if (!name) return null;
+  if (!buffers[name]) buffers[name] = fetch(`audio/${name}.mp3`).then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).catch(() => null);
+  return buffers[name];
+}
+async function play(name, vol = 0.8) {
+  if (!name) return;
+  actx ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const buf = await sound(name);
+  if (!buf) return;
+  const src = actx.createBufferSource(), g = actx.createGain();
+  g.gain.value = vol;
+  src.buffer = buf; src.connect(g).connect(actx.destination); src.start();
+}
+
+// ---------- tap vs drag ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let down = null, lastTap = 0;
+const focus = { active: false, to: new THREE.Vector3() };
+renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down) return;
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+  const quick = performance.now() - down.t < 350;
+  down = null;
+  if (moved > 8 || !quick) return;
+  hideHint();
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(tappables, false)[0];
+  const now = performance.now(), dbl = now - lastTap < 320;
+  lastTap = now;
+  if (!hit) return;
+  let o = hit.object, part = null, bell = false;
+  while (o && o !== scene) {
+    part = parts.find(p => p.node === o);
+    if (part) break;
+    if (o.userData.bell) { bell = true; break; }
+    o = o.parent;
+  }
+  if (part) toggle(part);
+  else if (bell) play('CSK_SFX_ServiceBell', 0.7);
+  else if (dbl) { focus.to.copy(hit.point).clamp(TARGET_MIN, TARGET_MAX); focus.active = true; }
+});
+
+// ---------- hint + stats ----------
+const hint = document.querySelector('#hint');
+let hintHidden = false;
+function hideHint() { if (!hintHidden) { hintHidden = true; setTimeout(() => hint.style.opacity = 0, 2500); } }
+controls.addEventListener('start', hideHint);
+
+const loadMs = performance.now() - t0;
+const statsEl = document.querySelector('#stats');
+const info = renderer.info;
+let frames = 0, fpsT = performance.now(), fps = 0;
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 0.8 ? 72 : 60; // phones in portrait see more of the shop
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize);
+resize();
+if (camera.aspect < 0.8) { // portrait phone: start further back and higher so the whole shop front fits
+  controls.target.set(-0.55, 0.85, -1.4);
+  camera.position.set(-0.4, 2.35, 4.4);
+  controls.update();
+}
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  updateParts(dt);
+  if (focus.active) {
+    controls.target.lerp(focus.to, 1 - Math.exp(-dt * 6));
+    if (controls.target.distanceTo(focus.to) < 0.005) focus.active = false;
+  }
+  controls.update();
+  controls.target.clamp(TARGET_MIN, TARGET_MAX);
+  renderer.render(scene, camera);
+  frames++;
+  const now = performance.now();
+  if (now - fpsT > 1000) {
+    fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now;
+    statsEl.textContent = `${(bytes / 1048576).toFixed(1)} MB · loaded in ${(loadMs / 1000).toFixed(1)} s · ${fps} fps · ${info.render.triangles.toLocaleString()} tris`;
+  }
+});
+
+const ld = document.querySelector('#loader');
+ld.style.opacity = 0;
+setTimeout(() => ld.remove(), 600);
+window.__demo = { scene, parts, camera, controls, toggle };
+</script>
+</body>
+</html>
