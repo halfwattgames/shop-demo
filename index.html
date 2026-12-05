@@ -26,7 +26,10 @@
   #bar div { height: 100%; width: 0; background: var(--volt); transition: width .15s; }
   #pct { margin-top: 10px; font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; }
   #err { display: none; margin-top: 14px; font-size: 13px; color: #ff9b9b; }
-  @media (max-width: 420px) { #hint { font-size: 12px; } #stats { display: none; } }
+  @media (max-width: 420px) {
+    #hint { font-size: 12px; }
+    #stats { top: auto; right: 50%; transform: translateX(50%); white-space: nowrap; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 44px); }
+  }
 </style>
 <script type="importmap">
 { "imports": {
