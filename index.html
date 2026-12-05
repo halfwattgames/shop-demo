@@ -142,6 +142,7 @@ const tmpM = new THREE.Matrix4();
 for (const item of layout.items) {
   const src = sources[item.model];
   if (!src) continue;
+  if (item.model === 'CSK_Interactive_DeckBox') continue; // kit model is a solid block (no hollow inside) until the kit fix lands
   const root = src.clone(true);
   root.name = item.model;
   const m = item.m; // Godot Transform3D: basis rows then origin
@@ -149,7 +150,8 @@ for (const item of layout.items) {
   root.matrixAutoUpdate = true;
   tmpM.decompose(root.position, root.quaternion, root.scale);
   // the demo layout puts the register at the raised ledge's height (1.11 m); it belongs on the counter's work top
-  if (item.model === 'CSK_Interactive_CashRegister') root.position.y = 0.95;
+  // and 7 cm further in, so it clears the ledge's board
+  if (item.model === 'CSK_Interactive_CashRegister') { root.position.y = 0.95; root.position.x += 0.07; }
   scene.add(root);
   root.updateMatrixWorld(true);
 
